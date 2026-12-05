@@ -26,7 +26,7 @@ dependencies {
 }
 
 private fun readProperty(key: String, propertiesFile: File? = File(rootProject.rootDir, "local.properties")): String? {
-    if (propertiesFile == null) {
+    if (propertiesFile == null || !propertiesFile.exists()) {
         return null
     }
 
@@ -61,4 +61,10 @@ tasks.withType<KotlinCompile>().configureEach {
 tasks.withType<JavaCompile>().configureEach {
     sourceCompatibility = JavaVersion.VERSION_21.toString()
     targetCompatibility = JavaVersion.VERSION_21.toString()
+}
+
+tasks.jar {
+    manifest {
+        attributes["Main-Class"] = "dev.rukhlovar.MainKt"
+    }
 }
