@@ -5,120 +5,117 @@ import dev.arbjerg.lavalink.protocol.v4.Track
 import dev.kord.common.entity.Snowflake
 import dev.schlaubi.lavakord.audio.Link
 import dev.schlaubi.lavakord.audio.TrackEndEvent
-import dev.schlaubi.lavakord.audio.TrackStartEvent
 import dev.schlaubi.lavakord.rest.loadItem
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.concurrent.ConcurrentLinkedDeque
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 
-class GuildPlayer(
-    private val link: Link,
-) {
+data class QueueEntry(val id: UUID, val track: Track)
+
+class GuildPlayer(private val link: Link) {
     private val mutex = Mutex()
-    private val coroutine = CoroutineScope(link.coroutineContext)
-
-    private val queue = ConcurrentLinkedDeque<Track>()
+    private val queue = ArrayDeque<QueueEntry>()
     private var currentTrack: Track? = null
 
-    fun onTrackStart(event: TrackStartEvent) {
-        currentTrack = event.track
-    }
-
-    fun onTrackEnd(event: TrackEndEvent) {
-        if (!event.reason.mayStartNext) return
-
-        coroutine.launch {
-            mutex.withLock {
-                playNextLocked()
-            }
-        }
-    }
-
-    suspend fun enqueue(track: Track) {
-        mutex.withLock {
-            queue.add(track)
-            println("isPlaying: ${isPlaying()}")
-            if (!isPlaying()) {
-                playNextLocked()
-            }
-        }
-    }
-
-    suspend fun skip(): Track? {
-        return mutex.withLock { playNextLocked() }
-    }
-
-    suspend fun stop() {
-        mutex.withLock {
+    suspend fun onTrackEnd(event: TrackEndEvent) = mutex.withLock {
+        if (event.reason.mayStartNext && currentTrack?.encoded == event.track.encoded) {
             currentTrack = null
+            startNextLocked()
+        }
+    }
+
+    /** Returns null if the voice connection changed, or the entry's position (0 if it started). */
+    suspend fun enqueue(channelId: Snowflake, track: Track): Int? = mutex.withLock {
+        if (!isConnectedTo(channelId)) return@withLock null
+
+        val entry = QueueEntry(UUID.randomUUID(), track)
+        queue.addLast(entry)
+        if (currentTrack == null) {
+            try {
+                startNextLocked()
+            } catch (error: Exception) {
+                queue.remove(entry)
+                throw error
+            }
+        }
+        queue.indexOf(entry) + 1
+    }
+
+    suspend fun skip(): Track? = mutex.withLock {
+        val skipped = currentTrack ?: return@withLock null
+        if (queue.isEmpty()) {
             link.player.stopTrack()
+            currentTrack = null
+        } else {
+            startNextLocked()
         }
+        skipped
     }
 
-    suspend fun removeTrackAt(position: Int): Track? {
-        return mutex.withLock {
-            if (position < 0 || position >= queue.size) {
-                return@withLock null
-            }
-
-            queue.elementAt(position).also {
-                queue.remove(it)
-            }
-        }
+    suspend fun setPaused(paused: Boolean): Boolean = mutex.withLock {
+        if (currentTrack == null) return@withLock false
+        if (link.player.paused != paused) link.player.pause(paused)
+        true
     }
 
-    suspend fun queue(): List<Track> {
-        return mutex.withLock {
-            queue.toList()
-        }
+    suspend fun removeTrack(id: UUID): Track? = mutex.withLock {
+        val index = queue.indexOfFirst { it.id == id }
+        if (index < 0) null else queue.removeAt(index).track
     }
 
-    suspend fun search(query: String, length: Int): List<Track> {
-        return when (val result = link.loadItem(query)) {
+    suspend fun removeTrackAt(position: Long): Track? = mutex.withLock {
+        if (position in 1L..queue.size.toLong()) queue.removeAt(position.toInt() - 1).track else null
+    }
+
+    suspend fun queue(): List<QueueEntry> = mutex.withLock { queue.toList() }
+
+    suspend fun search(query: String, length: Int): List<Track> =
+        when (val result = link.loadItem(query)) {
             is LoadResult.PlaylistLoaded -> result.data.tracks.take(length)
             is LoadResult.SearchResult -> result.data.tracks.take(length)
             is LoadResult.TrackLoaded -> listOf(result.data)
             else -> emptyList()
         }
+
+    suspend fun connectAudio(channelId: Snowflake): Boolean = mutex.withLock {
+        if (isConnectedTo(channelId)) return@withLock true
+
+        withTimeoutOrNull(10_000) {
+            if (link.state != Link.State.CONNECTING || link.lastChannelId != channelId.value) {
+                link.connectAudio(channelId.value)
+            }
+            while (!isConnectedTo(channelId)) delay(100)
+            true
+        } ?: false
     }
 
-    suspend fun connectAudio(voiceChannelId: Snowflake) {
-        link.connectAudio(voiceChannelId.value)
-    }
-
-    suspend fun disconnectAudio() {
-        link.disconnectAudio()
-    }
-
-    private fun isPlaying(): Boolean = link.player.playingTrack != null
-
-    private suspend fun playNextLocked(): Track? {
-        println("queue: $queue")
-        val next = queue.poll() ?: run {
+    suspend fun disconnectAudio(): Boolean = mutex.withLock {
+        if (link.state == Link.State.NOT_CONNECTED) {
             currentTrack = null
-            return null
+            queue.clear()
+            return@withLock false
         }
 
-        currentTrack = next
-        println("next: $next")
-        when (val result = link.loadItem(next.info.uri!!)) {
-            is LoadResult.PlaylistLoaded -> {
-                link.player.playTrack(result.data.tracks.first())
-            }
-            is LoadResult.SearchResult -> {
-                link.player.playTrack(result.data.tracks.first())
-            }
-            is LoadResult.TrackLoaded ->  {
-                link.player.playTrack(result.data)
-            }
-
-            else -> {
-                println("Che dum?")
-            }
+        if (currentTrack != null) {
+            link.player.stopTrack()
+            currentTrack = null
         }
-        return next
+        link.disconnectAudio()
+        queue.clear()
+        true
     }
 
+    private fun isConnectedTo(channelId: Snowflake): Boolean =
+        link.state == Link.State.CONNECTED && link.lastChannelId == channelId.value
+
+    private suspend fun startNextLocked() {
+        val next = queue.firstOrNull() ?: return
+        link.player.playTrack(next.track) {
+            pause = currentTrack != null && link.player.paused
+        }
+        currentTrack = next.track
+        queue.removeFirst()
+    }
 }

@@ -2,52 +2,34 @@ package dev.rukhlovar.services.music
 
 import dev.arbjerg.lavalink.protocol.v4.Track
 import dev.kord.common.entity.Snowflake
+import java.util.UUID
 
-class MusicService(
-    private val playerManager: PlayerManager
-) {
+class MusicService(private val playerManager: PlayerManager) {
+    suspend fun enqueue(guildId: Snowflake, channelId: Snowflake, track: Track): Int? =
+        playerManager.get(guildId)?.enqueue(channelId, track)
 
-    suspend fun enqueue(guildId: Snowflake, track: Track) {
-        val player = playerManager.getOrCreate(guildId)
+    suspend fun skip(guildId: Snowflake): Track? = playerManager.get(guildId)?.skip()
 
-        println("enqueue: $track")
-        player.enqueue(track)
-    }
+    suspend fun setPaused(guildId: Snowflake, paused: Boolean): Boolean =
+        playerManager.get(guildId)?.setPaused(paused) ?: false
 
-    suspend fun skip(guildId: Snowflake): Track? {
-        val player = playerManager.getOrCreate(guildId)
+    suspend fun remove(guildId: Snowflake, entryId: UUID): Track? =
+        playerManager.get(guildId)?.removeTrack(entryId)
 
-        return player.skip()
-    }
+    suspend fun removeAt(guildId: Snowflake, position: Long): Track? =
+        playerManager.get(guildId)?.removeTrackAt(position)
 
-    suspend fun stop(guildId: Snowflake) {
-        val player = playerManager.getOrCreate(guildId)
+    suspend fun getQueue(guildId: Snowflake): List<QueueEntry> =
+        playerManager.get(guildId)?.queue().orEmpty()
 
-        player.stop()
-    }
+    suspend fun search(guildId: Snowflake, query: String): List<Track> =
+        playerManager.getOrCreate(guildId).search(query, MAX_RESULT_LENGTH)
 
-    suspend fun remove(guildId: Snowflake, position: Int): Track? {
-        val player = playerManager.getOrCreate(guildId)
+    suspend fun connectAudio(guildId: Snowflake, channelId: Snowflake): Boolean =
+        playerManager.getOrCreate(guildId).connectAudio(channelId)
 
-        return player.removeTrackAt(position)
-    }
-
-    suspend fun getQueue(guildId: Snowflake): List<Track> {
-        val player = playerManager.getOrCreate(guildId)
-
-        return player.queue()
-    }
-
-    suspend fun search(guildId: Snowflake, query: String): List<Track> {
-        val player = playerManager.getOrCreate(guildId)
-
-        return player.search(query, MAX_RESULT_LENGTH)
-    }
-
-    suspend fun connectAudio(guildId: Snowflake, voiceChannelId: Snowflake) {
-        val player = playerManager.getOrCreate(guildId)
-        player.connectAudio(voiceChannelId)
-    }
+    suspend fun disconnectAudio(guildId: Snowflake): Boolean =
+        playerManager.get(guildId)?.disconnectAudio() ?: false
 
     companion object {
         private const val MAX_RESULT_LENGTH = 10

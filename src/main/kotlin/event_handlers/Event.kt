@@ -10,6 +10,8 @@ interface Event {
 
         suspend fun stop(interaction: ChatInputCommandInteraction)
 
+        suspend fun resume(interaction: ChatInputCommandInteraction)
+
         suspend fun skip(interaction: ChatInputCommandInteraction)
 
         suspend fun remove(interaction: ChatInputCommandInteraction)

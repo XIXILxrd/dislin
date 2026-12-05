@@ -1,38 +1,32 @@
 package dev.rukhlovar.services.voice_connection
 
-import dev.kord.common.annotation.KordVoice
-import dev.kord.common.entity.Snowflake
-import dev.kord.core.behavior.channel.connect
 import dev.kord.core.entity.interaction.ChatInputCommandInteraction
-import dev.kord.voice.VoiceConnection
+import dev.rukhlovar.event_handlers.getMemberChannelId
 import dev.rukhlovar.models.ConnectionResult
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
+import dev.rukhlovar.services.music.MusicService
+import kotlinx.coroutines.CancellationException
+import org.slf4j.LoggerFactory
 
-@KordVoice
-object VoiceConnectionServiceImpl : VoiceConnectionService {
+class VoiceConnectionServiceImpl(private val musicService: MusicService) : VoiceConnectionService {
+    private val logger = LoggerFactory.getLogger(VoiceConnectionServiceImpl::class.java)
 
-    private val _connections = MutableStateFlow<Map<Snowflake, VoiceConnection>>(emptyMap())
-
-    private fun get(guildIdentifier: Snowflake): VoiceConnection? {
-        return _connections.value[guildIdentifier]
+    override suspend fun join(interaction: ChatInputCommandInteraction): ConnectionResult = connectionResult {
+        val guildId = interaction.data.guildId.value ?: return@connectionResult ConnectionResult.NoVoiceChannel
+        val channelId = interaction.getMemberChannelId() ?: return@connectionResult ConnectionResult.NoVoiceChannel
+        if (musicService.connectAudio(guildId, channelId)) ConnectionResult.Connected else ConnectionResult.Error
     }
 
-    private fun put(guildIdentifier: Snowflake, voiceConnection: VoiceConnection) {
-        _connections.update { it + (guildIdentifier to voiceConnection) }
+    override suspend fun leave(interaction: ChatInputCommandInteraction): ConnectionResult = connectionResult {
+        val guildId = interaction.data.guildId.value ?: return@connectionResult ConnectionResult.NoVoiceChannel
+        if (musicService.disconnectAudio(guildId)) ConnectionResult.Disconnected else ConnectionResult.NoVoiceChannel
     }
 
-    private fun remove(guildIdentifier: Snowflake) {
-        _connections.update { it - guildIdentifier }
-    }
-
-    override suspend fun join(interaction: ChatInputCommandInteraction): ConnectionResult {
-
-        return ConnectionResult.Disconnected
-    }
-
-    override suspend fun leave(interaction: ChatInputCommandInteraction): ConnectionResult {
-
-        return ConnectionResult.Disconnected
+    private suspend fun connectionResult(action: suspend () -> ConnectionResult): ConnectionResult = try {
+        action()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        logger.warn("Could not change the voice connection", error)
+        ConnectionResult.Error
     }
 }
