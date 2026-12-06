@@ -2,6 +2,7 @@ package dev.rukhlovar.services.music
 
 import dev.arbjerg.lavalink.protocol.v4.Track
 import dev.kord.common.entity.Snowflake
+import dev.rukhlovar.models.ConnectionResult
 import java.util.UUID
 
 class MusicService(private val playerManager: PlayerManager) {
@@ -25,8 +26,14 @@ class MusicService(private val playerManager: PlayerManager) {
     suspend fun search(guildId: Snowflake, query: String): List<Track> =
         playerManager.getOrCreate(guildId).search(query, MAX_RESULT_LENGTH)
 
-    suspend fun connectAudio(guildId: Snowflake, channelId: Snowflake): Boolean =
-        playerManager.getOrCreate(guildId).connectAudio(channelId)
+    suspend fun connectAudio(guildId: Snowflake, channelId: Snowflake): ConnectionResult {
+        if (!playerManager.awaitNode()) return ConnectionResult.LavalinkUnavailable
+        return if (playerManager.getOrCreate(guildId).connectAudio(channelId)) {
+            ConnectionResult.Connected(channelId)
+        } else {
+            ConnectionResult.TimedOut
+        }
+    }
 
     suspend fun disconnectAudio(guildId: Snowflake): Boolean =
         playerManager.get(guildId)?.disconnectAudio() ?: false

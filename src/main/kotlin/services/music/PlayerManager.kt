@@ -6,6 +6,8 @@ import dev.schlaubi.lavakord.audio.TrackEndEvent
 import dev.schlaubi.lavakord.audio.on
 import dev.schlaubi.lavakord.kord.getLink
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
 
@@ -26,6 +28,11 @@ class PlayerManager(private val lavakord: LavaKord) {
     }
 
     fun get(guildId: Snowflake): GuildPlayer? = players[guildId]
+
+    suspend fun awaitNode(): Boolean = withTimeoutOrNull(10_000) {
+        while (lavakord.nodes.none { it.available }) delay(100)
+        true
+    } ?: false
 
     fun getOrCreate(guildId: Snowflake): GuildPlayer = players.computeIfAbsent(guildId) {
         GuildPlayer(lavakord.getLink(it))

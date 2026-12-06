@@ -76,6 +76,7 @@ class GuildPlayer(private val link: Link) {
             is LoadResult.PlaylistLoaded -> result.data.tracks.take(length)
             is LoadResult.SearchResult -> result.data.tracks.take(length)
             is LoadResult.TrackLoaded -> listOf(result.data)
+            is LoadResult.LoadFailed -> error("Lavalink returned a track loading error (${result.data.severity})")
             else -> emptyList()
         }
 
@@ -83,9 +84,7 @@ class GuildPlayer(private val link: Link) {
         if (isConnectedTo(channelId)) return@withLock true
 
         withTimeoutOrNull(10_000) {
-            if (link.state != Link.State.CONNECTING || link.lastChannelId != channelId.value) {
-                link.connectAudio(channelId.value)
-            }
+            link.connectAudio(channelId.value)
             while (!isConnectedTo(channelId)) delay(100)
             true
         } ?: false

@@ -5,6 +5,7 @@ import dev.kord.core.event.interaction.SelectMenuInteractionCreateEvent
 import dev.rukhlovar.models.MenuChoice
 import dev.rukhlovar.repositories.SessionStoreRepository
 import dev.rukhlovar.services.music.MusicService
+import dev.rukhlovar.services.voice_connection.getMemberChannelId
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 
@@ -31,8 +32,7 @@ class SelectMenuListener(private val musicService: MusicService) {
         val message = try {
             when (choice) {
                 is MenuChoice.Play -> {
-                    val member = interaction.kord.getGuild(guildId).getMember(interaction.user.id)
-                    if (member.getVoiceStateOrNull()?.channelId != choice.channelId) {
+                    if (interaction.getMemberChannelId() != choice.channelId) {
                         "Вернитесь в голосовой канал или снова вызовите /play."
                     } else {
                         when (val position = musicService.enqueue(guildId, choice.channelId, choice.track)) {

@@ -23,6 +23,7 @@ dependencies {
     implementation(libs.lavasrc)
     implementation(libs.lavasrc.protocol)
     implementation(libs.kotlinx.coroutines)
+    runtimeOnly("org.slf4j:slf4j-jdk14:2.0.17")
 }
 
 private fun readProperty(key: String, propertiesFile: File? = File(rootProject.rootDir, "local.properties")): String? {

@@ -9,6 +9,7 @@ import dev.kord.core.event.gateway.ReadyEvent
 import dev.kord.core.event.interaction.ChatInputCommandInteractionCreateEvent
 import dev.kord.core.event.interaction.SelectMenuInteractionCreateEvent
 import dev.kord.core.on
+import dev.kord.core.supplier.EntitySupplyStrategy
 import dev.kord.gateway.Intent
 import dev.kord.gateway.PrivilegedIntent
 import dev.rukhlovar.commands.Command
@@ -31,7 +32,9 @@ suspend fun main() {
     val address = System.getProperty("bot.address", null) ?: error("Lavalink address must be passed in local.properties")
     val password = System.getProperty("bot.pass", null) ?: error("Lavalink password must be passed in local.properties")
 
-    val kord = Kord(token)
+    val kord = Kord(token) {
+        defaultStrategy = EntitySupplyStrategy.cacheWithRestFallback
+    }
     val lavakord = kord.lavakord {
         link {
             autoReconnect = true
@@ -51,8 +54,9 @@ suspend fun main() {
     val musicService = MusicService(playerManager)
     val selectMenuListener = SelectMenuListener(musicService)
 
-    val connectionHandler = ConnectionEventHandler(VoiceConnectionServiceImpl(musicService))
-    val musicPlayerEventHandler = MusicPlayerEventHandler(musicService)
+    val voiceConnectionService = VoiceConnectionServiceImpl(musicService)
+    val connectionHandler = ConnectionEventHandler(voiceConnectionService)
+    val musicPlayerEventHandler = MusicPlayerEventHandler(musicService, voiceConnectionService)
 
     val commands: List<Command> = listOf(
         //--------------------------------------------------------------------------------------------------------------
