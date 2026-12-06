@@ -54,11 +54,10 @@ suspend fun main() {
 
     val playerManager = PlayerManager(lavakord, kord)
     val musicService = MusicService(playerManager)
-    val selectMenuListener = SelectMenuListener(musicService)
-
     val voiceConnectionService = VoiceConnectionServiceImpl(musicService)
+    val selectMenuListener = SelectMenuListener(musicService, voiceConnectionService)
     val connectionHandler = ConnectionEventHandler(voiceConnectionService)
-    val musicPlayerEventHandler = MusicPlayerEventHandler(musicService, voiceConnectionService)
+    val musicPlayerEventHandler = MusicPlayerEventHandler(musicService)
 
     val commands: List<Command> = listOf(
         //--------------------------------------------------------------------------------------------------------------

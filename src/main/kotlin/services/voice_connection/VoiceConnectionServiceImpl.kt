@@ -1,6 +1,7 @@
 package dev.rukhlovar.services.voice_connection
 
 import dev.kord.core.entity.interaction.ChatInputCommandInteraction
+import dev.kord.core.entity.interaction.Interaction
 import dev.kord.rest.request.RestRequestException
 import dev.rukhlovar.models.ConnectionResult
 import dev.rukhlovar.services.music.MusicService
@@ -11,7 +12,7 @@ import org.slf4j.LoggerFactory
 class VoiceConnectionServiceImpl(private val musicService: MusicService) : VoiceConnectionService {
     private val logger = LoggerFactory.getLogger(VoiceConnectionServiceImpl::class.java)
 
-    override suspend fun join(interaction: ChatInputCommandInteraction): ConnectionResult {
+    override suspend fun join(interaction: Interaction): ConnectionResult {
         val guildId = interaction.data.guildId.value ?: return ConnectionResult.NoVoiceChannel
         val channelId = try {
             interaction.getMemberChannelId()
