@@ -4,8 +4,9 @@ server:
 
 lavalink:
   plugins:
-    - dependency: "dev.lavalink.youtube:youtube-plugin:1.18.2"
+    - dependency: "dev.lavalink.youtube:youtube-plugin:1.16.0"
       repository: "https://maven.lavalink.dev/releases"
+      snapshot: false
   server:
     password: "${SERVER_PASSWORD}"
     sources:
@@ -13,6 +14,8 @@ lavalink:
       soundcloud: true
       http: false
       local: false
+    youtubePlaylistLoadLimit: 6
+    youtubeSearchEnabled: true
     soundcloudSearchEnabled: true
 
 plugins:
@@ -23,11 +26,3 @@ plugins:
       enabled: "${YOUTUBE_OAUTH_ENABLED:false}"
       refreshToken: "${YOUTUBE_OAUTH_REFRESH_TOKEN:}"
       skipInitialization: true
-    clients:
-      - MUSIC
-      - ANDROID_VR
-      - TVHTML5_SIMPLY
-      - WEB
-      - MWEB
-      - WEBEMBEDDED
-      - TV

@@ -140,7 +140,8 @@ if [ -z "${SERVER_ADDRESS:-}" ]; then
     set -- --env SERVER_PASSWORD --env SERVER_PORT
     if [ -n "${YOUTUBE_OAUTH_REFRESH_TOKEN:-}" ]; then
         export YOUTUBE_OAUTH_REFRESH_TOKEN
-        set -- "$@" --env YOUTUBE_OAUTH_ENABLED=true --env YOUTUBE_OAUTH_REFRESH_TOKEN
+        set -- "$@" --env YOUTUBE_OAUTH_ENABLED=true --env YOUTUBE_OAUTH_REFRESH_TOKEN \
+            --env PLUGINS_YOUTUBE_CLIENTS=MUSIC,ANDROID_VR,WEB,WEBEMBEDDED,TV
     fi
 
     docker create --name "$lavalink_name" --init --network "$network_name" --network-alias "$SERVER_ADDRESS" \
