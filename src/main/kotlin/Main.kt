@@ -35,8 +35,8 @@ suspend fun main() {
     val kord = Kord(token) {
         defaultStrategy = EntitySupplyStrategy.cacheWithRestFallback
         configureDiscordRestJson()
+        configureDiscordGatewayJson()
     }
-    configureDiscordGatewayJson(kord.gateway.gateways.values)
     val lavakord = kord.lavakord {
         link {
             autoReconnect = true
