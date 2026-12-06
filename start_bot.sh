@@ -5,7 +5,8 @@ set -eu
 usage() {
     printf 'Usage: sh %s [discord-token]\n' "$0"
     printf 'Without an argument, use TOKEN from the environment or enter the token at the prompt.\n'
-    printf 'After a successful build, replaces the previous bot and locally managed Lavalink containers.\n'
+    printf 'Before building, Docker prompts to prune unused resources and anonymous volumes.\n'
+    printf 'After a successful build, replaces the bot and the locally managed Lavalink and yt-cipher containers.\n'
     printf 'To use an existing Lavalink server, set SERVER_ADDRESS and SERVER_PASSWORD.\n'
     printf 'Optional: SERVER_PORT (default 2333) and DOCKER_NETWORK (for an existing server).\n'
     printf 'For local Lavalink, YOUTUBE_OAUTH_REFRESH_TOKEN enables YouTube OAuth.\n'
@@ -26,12 +27,15 @@ fi
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 image=dislin:local
 lavalink_image=ghcr.io/lavalink-devs/lavalink:4.2.2
+cipher_image=ghcr.io/kikkia/yt-cipher@sha256:0e4b6dded97558c28421fcb592afffa5b2b27718f8a2c15c1f95c3cc46f98eb3
 lavalink_config="$project_dir/lavalink/application.yml"
 network_name=dislin-network
 lavalink_name=dislin-lavalink
+cipher_name=dislin-yt-cipher
 bot_name=dislin-bot
 network_created=false
 lavalink_created=false
+cipher_created=false
 bot_created=false
 input_mode=
 
@@ -52,6 +56,9 @@ cleanup() {
     if [ "$lavalink_created" = true ]; then
         docker rm --force "$lavalink_name" >/dev/null 2>&1 || :
     fi
+    if [ "$cipher_created" = true ]; then
+        docker rm --force "$cipher_name" >/dev/null 2>&1 || :
+    fi
     if [ "$network_created" = true ]; then
         docker network rm "$network_name" >/dev/null 2>&1 || :
     fi
@@ -70,17 +77,19 @@ remove_previous_container() {
 wait_for_lavalink() {
     attempts=0
     while [ "$attempts" -lt 60 ]; do
-        if docker exec "$lavalink_name" bash -c 'exec 3<>/dev/tcp/127.0.0.1/"$SERVER_PORT"' >/dev/null 2>&1; then
+        if docker exec "$lavalink_name" bash -c 'exec 3<>/dev/tcp/127.0.0.1/"$SERVER_PORT" && exec 4<>/dev/tcp/yt-cipher/8001' >/dev/null 2>&1; then
             return 0
         fi
-        if [ "$(docker container inspect --format '{{.State.Running}}' "$lavalink_name")" != true ]; then
+        if [ "$(docker container inspect --format '{{.State.Running}}' "$lavalink_name")" != true ] ||
+            [ "$(docker container inspect --format '{{.State.Running}}' "$cipher_name")" != true ]; then
             break
         fi
         attempts=$((attempts + 1))
         sleep 2
     done
-    printf 'Lavalink did not become ready.\n' >&2
+    printf 'Lavalink or yt-cipher did not become ready.\n' >&2
     docker logs --tail 60 "$lavalink_name" >&2 || :
+    docker logs --tail 30 "$cipher_name" >&2 || :
     return 1
 }
 
@@ -120,15 +129,22 @@ else
     fi
 fi
 
+docker system prune --volumes
+
 (
     unset SERVER_PASSWORD YOUTUBE_OAUTH_REFRESH_TOKEN PLUGINS_YOUTUBE_OAUTH_REFRESHTOKEN
     docker build --tag "$image" "$project_dir"
 )
 
+if [ -z "${SERVER_ADDRESS:-}" ] && ! docker image inspect "$cipher_image" >/dev/null 2>&1; then
+    docker pull "$cipher_image"
+fi
+
 remove_previous_container "$bot_name"
 
 if [ -z "${SERVER_ADDRESS:-}" ]; then
     remove_previous_container "$lavalink_name"
+    remove_previous_container "$cipher_name"
     if ! docker network inspect "$network_name" >/dev/null 2>&1; then
         docker network create "$network_name" >/dev/null
         network_created=true
@@ -137,13 +153,17 @@ if [ -z "${SERVER_ADDRESS:-}" ]; then
     SERVER_ADDRESS=lavalink
     export SERVER_PASSWORD SERVER_PORT
 
+    docker create --name "$cipher_name" --network "$network_name" --network-alias yt-cipher \
+        --env OVERRIDE_PLAYER_VARIANT=IAS "$cipher_image" >/dev/null
+    cipher_created=true
+    docker start "$cipher_name" >/dev/null
+
     set -- --env SERVER_PASSWORD --env SERVER_PORT
     if [ -n "${YOUTUBE_OAUTH_REFRESH_TOKEN:-}" ]; then
         PLUGINS_YOUTUBE_OAUTH_REFRESHTOKEN=$YOUTUBE_OAUTH_REFRESH_TOKEN
         export PLUGINS_YOUTUBE_OAUTH_REFRESHTOKEN
         set -- "$@" --env PLUGINS_YOUTUBE_OAUTH_ENABLED=true \
-            --env PLUGINS_YOUTUBE_OAUTH_REFRESHTOKEN --env PLUGINS_YOUTUBE_OAUTH_SKIPINITIALIZATION=true \
-            --env PLUGINS_YOUTUBE_CLIENTS=MUSIC,ANDROID_VR,WEB,WEBEMBEDDED,TV
+            --env PLUGINS_YOUTUBE_OAUTH_REFRESHTOKEN --env PLUGINS_YOUTUBE_OAUTH_SKIPINITIALIZATION=true
     fi
 
     docker create --name "$lavalink_name" --init --network "$network_name" --network-alias "$SERVER_ADDRESS" \
@@ -152,7 +172,7 @@ if [ -z "${SERVER_ADDRESS:-}" ]; then
         "$lavalink_image" >/dev/null
     lavalink_created=true
     docker start "$lavalink_name" >/dev/null
-    printf 'Waiting for Lavalink…\n' >&2
+    printf 'Waiting for Lavalink and yt-cipher…\n' >&2
     wait_for_lavalink
 fi
 
@@ -173,8 +193,8 @@ trap - 0
 printf 'Bot container started in the background.\n'
 printf 'Logs: docker logs -f %s\n' "$bot_name"
 if [ "$lavalink_created" = true ]; then
-    printf 'Stop and remove: docker rm -f %s %s && docker network rm %s\n' \
-        "$bot_name" "$lavalink_name" "$network_name"
+    printf 'Stop and remove: docker rm -f %s %s %s && docker network rm %s\n' \
+        "$bot_name" "$lavalink_name" "$cipher_name" "$network_name"
 else
     printf 'Stop and remove: docker rm -f %s\n' "$bot_name"
 fi
