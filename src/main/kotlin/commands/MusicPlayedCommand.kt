@@ -16,7 +16,7 @@ sealed class MusicPlayedCommand(
         private val musicPlayerEventHandler: Event.MusicPlayer
     ) : MusicPlayedCommand("play", "Попросить бота включить трек") {
 
-        override suspend fun configure(builder: BaseInputChatBuilder) {
+        override fun configure(builder: BaseInputChatBuilder) {
             builder.string(QUERY_PARAM, QUERY_PARAM_DESCRIPTION) {
                 required = true
             }
@@ -42,18 +42,28 @@ sealed class MusicPlayedCommand(
 
     class Stop(
         private val musicPlayerEventHandler: Event.MusicPlayer
-    ) : MusicPlayedCommand("stop", "Попросить бота выключить трек") {
-        override suspend fun configure(builder: BaseInputChatBuilder) { /*nothing*/ }
+    ) : MusicPlayedCommand("stop", "Поставить воспроизведение на паузу") {
+        override fun configure(builder: BaseInputChatBuilder) = Unit
 
         override suspend fun execute(event: ChatInputCommandInteractionCreateEvent) {
             musicPlayerEventHandler.stop(event.interaction)
         }
     }
 
+    class Resume(
+        private val musicPlayerEventHandler: Event.MusicPlayer
+    ) : MusicPlayedCommand("resume", "Продолжить воспроизведение") {
+        override fun configure(builder: BaseInputChatBuilder) = Unit
+
+        override suspend fun execute(event: ChatInputCommandInteractionCreateEvent) {
+            musicPlayerEventHandler.resume(event.interaction)
+        }
+    }
+
     class Skip(
         private val musicPlayerEventHandler: Event.MusicPlayer
     ) : MusicPlayedCommand("skip", "Попросить бота пропустить текущий трек") {
-        override suspend fun configure(builder: BaseInputChatBuilder) { /*nothing*/ }
+        override fun configure(builder: BaseInputChatBuilder) = Unit
 
         override suspend fun execute(event: ChatInputCommandInteractionCreateEvent) {
             musicPlayerEventHandler.skip(event.interaction)
@@ -64,8 +74,9 @@ sealed class MusicPlayedCommand(
         private val musicPlayerEventHandler: Event.MusicPlayer
     ) : MusicPlayedCommand("remove", "Попросить бота удалить трек из очереди") {
 
-        override suspend fun configure(builder: BaseInputChatBuilder) {
-            builder.integer(QUERY_PARAM, PARAM_DESCRIPTION)
+        override fun configure(builder: BaseInputChatBuilder) {
+            builder.integer(POSITION_PARAM, "Номер трека в текущей очереди")
+            builder.integer(PAGE_PARAM, "Страница меню выбора")
         }
 
         override suspend fun execute(event: ChatInputCommandInteractionCreateEvent) {
@@ -73,8 +84,23 @@ sealed class MusicPlayedCommand(
         }
 
         companion object {
-            const val QUERY_PARAM = "position"
-            private const val PARAM_DESCRIPTION = "Номер трека"
+            const val POSITION_PARAM = "position"
         }
+    }
+
+    class Queue(
+        private val musicPlayerEventHandler: Event.MusicPlayer
+    ) : MusicPlayedCommand("queue", "Показать треки в очереди") {
+        override fun configure(builder: BaseInputChatBuilder) {
+            builder.integer(PAGE_PARAM, "Номер страницы")
+        }
+
+        override suspend fun execute(event: ChatInputCommandInteractionCreateEvent) {
+            musicPlayerEventHandler.queue(event.interaction)
+        }
+    }
+
+    companion object {
+        const val PAGE_PARAM = "page"
     }
 }

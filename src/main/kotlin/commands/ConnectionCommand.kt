@@ -17,7 +17,7 @@ sealed class ConnectionCommand(
     class Join(
         private val connectionEventHandler: Event.Connection
     ) : ConnectionCommand("join", "Пригласить бота в голосовой чат") {
-        override suspend fun configure(builder: BaseInputChatBuilder) { /*nothing*/ }
+        override fun configure(builder: BaseInputChatBuilder) = Unit
 
         @OptIn(KordPreview::class)
         override suspend fun execute(event: ChatInputCommandInteractionCreateEvent) {
@@ -28,7 +28,7 @@ sealed class ConnectionCommand(
     class Leave(
         private val connectionEventHandler: Event.Connection
     ) : ConnectionCommand("leave", "Выгнать бота из голосового чата") {
-        override suspend fun configure(builder: BaseInputChatBuilder) { /*nothing*/ }
+        override fun configure(builder: BaseInputChatBuilder) = Unit
 
         override suspend fun execute(event: ChatInputCommandInteractionCreateEvent) {
             connectionEventHandler.leave(event)
