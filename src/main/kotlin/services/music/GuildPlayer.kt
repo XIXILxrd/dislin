@@ -16,17 +16,19 @@ import java.util.UUID
 data class QueueEntry(val id: UUID, val track: Track, val textChannelId: Snowflake)
 
 class GuildPlayer(private val link: Link) {
+    private data class Playback(val entry: QueueEntry, val encodedTrack: String)
+
     private val mutex = Mutex()
     private val queue = ArrayDeque<QueueEntry>()
-    private var currentEntry: QueueEntry? = null
+    private var playback: Playback? = null
 
     suspend fun onTrackEnd(event: TrackEndEvent): QueueEntry? = mutex.withLock {
-        val active = currentEntry ?: return@withLock null
-        if (!event.reason.mayStartNext || active.track.encoded != event.track.encoded) return@withLock null
+        val active = playback ?: return@withLock null
+        if (!event.reason.mayStartNext || active.encodedTrack != event.track.encoded) return@withLock null
 
-        currentEntry = null
+        playback = null
         startNextLocked()
-        active.takeIf { event.reason == AudioTrackEndReason.LOAD_FAILED }
+        active.entry.takeIf { event.reason == AudioTrackEndReason.LOAD_FAILED }
     }
 
     /** Returns null if the voice connection changed, or the entry's position (0 if it started). */
@@ -35,7 +37,7 @@ class GuildPlayer(private val link: Link) {
 
         val entry = QueueEntry(UUID.randomUUID(), track, textChannelId)
         queue.addLast(entry)
-        if (currentEntry == null) {
+        if (playback == null) {
             try {
                 startNextLocked()
             } catch (error: Exception) {
@@ -47,18 +49,18 @@ class GuildPlayer(private val link: Link) {
     }
 
     suspend fun skip(): Track? = mutex.withLock {
-        val skipped = currentEntry ?: return@withLock null
+        val skipped = playback ?: return@withLock null
         if (queue.isEmpty()) {
             link.player.stopTrack()
-            currentEntry = null
+            playback = null
         } else {
             startNextLocked()
         }
-        skipped.track
+        skipped.entry.track
     }
 
     suspend fun setPaused(paused: Boolean): Boolean = mutex.withLock {
-        if (currentEntry == null) return@withLock false
+        if (playback == null) return@withLock false
         if (link.player.paused != paused) link.player.pause(paused)
         true
     }
@@ -95,14 +97,14 @@ class GuildPlayer(private val link: Link) {
 
     suspend fun disconnectAudio(): Boolean = mutex.withLock {
         if (link.state == Link.State.NOT_CONNECTED) {
-            currentEntry = null
+            playback = null
             queue.clear()
             return@withLock false
         }
 
-        if (currentEntry != null) {
+        if (playback != null) {
             link.player.stopTrack()
-            currentEntry = null
+            playback = null
         }
         link.disconnectAudio()
         queue.clear()
@@ -114,10 +116,24 @@ class GuildPlayer(private val link: Link) {
 
     private suspend fun startNextLocked() {
         val next = queue.firstOrNull() ?: return
-        link.player.playTrack(next.track) {
-            pause = currentEntry != null && link.player.paused
+        val track = resolveForPlayback(next.track)
+        link.player.playTrack(track) {
+            pause = playback != null && link.player.paused
         }
-        currentEntry = next
+        playback = Playback(next, track.encoded)
         queue.removeFirst()
+    }
+
+    private suspend fun resolveForPlayback(selected: Track): Track {
+        val uri = selected.info.uri ?: return selected
+        val candidates = when (val result = link.loadItem(uri)) {
+            is LoadResult.TrackLoaded -> listOf(result.data)
+            is LoadResult.PlaylistLoaded -> result.data.tracks
+            is LoadResult.SearchResult -> result.data.tracks
+            else -> emptyList()
+        }
+        return candidates.firstOrNull {
+            it.info.identifier == selected.info.identifier && it.info.sourceName == selected.info.sourceName
+        } ?: selected
     }
 }
