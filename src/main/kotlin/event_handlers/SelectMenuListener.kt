@@ -35,9 +35,10 @@ class SelectMenuListener(private val musicService: MusicService) {
                     if (interaction.getMemberChannelId() != choice.channelId) {
                         "Вернитесь в голосовой канал или снова вызовите /play."
                     } else {
-                        when (val position = musicService.enqueue(guildId, choice.channelId, choice.track)) {
+                        val position = musicService.enqueue(guildId, choice.channelId, choice.track, interaction.channelId)
+                        when (position) {
                             null -> "Подключение изменилось. Вызовите /play ещё раз."
-                            0 -> "Трек запущен."
+                            0 -> "Запрос на воспроизведение отправлен."
                             else -> "Трек добавлен в очередь под номером $position."
                         }
                     }

@@ -6,8 +6,8 @@ import dev.rukhlovar.models.ConnectionResult
 import java.util.UUID
 
 class MusicService(private val playerManager: PlayerManager) {
-    suspend fun enqueue(guildId: Snowflake, channelId: Snowflake, track: Track): Int? =
-        playerManager.get(guildId)?.enqueue(channelId, track)
+    suspend fun enqueue(guildId: Snowflake, channelId: Snowflake, track: Track, textChannelId: Snowflake): Int? =
+        playerManager.get(guildId)?.enqueue(channelId, track, textChannelId)
 
     suspend fun skip(guildId: Snowflake): Track? = playerManager.get(guildId)?.skip()
 

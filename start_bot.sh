@@ -8,6 +8,7 @@ usage() {
     printf 'After a successful build, replaces the previous bot and locally managed Lavalink containers.\n'
     printf 'To use an existing Lavalink server, set SERVER_ADDRESS and SERVER_PASSWORD.\n'
     printf 'Optional: SERVER_PORT (default 2333) and DOCKER_NETWORK (for an existing server).\n'
+    printf 'For local Lavalink, YOUTUBE_OAUTH_REFRESH_TOKEN enables YouTube OAuth.\n'
 }
 
 case "${1:-}" in
@@ -120,7 +121,7 @@ else
 fi
 
 (
-    unset SERVER_PASSWORD
+    unset SERVER_PASSWORD YOUTUBE_OAUTH_REFRESH_TOKEN
     docker build --tag "$image" "$project_dir"
 )
 
@@ -136,8 +137,14 @@ if [ -z "${SERVER_ADDRESS:-}" ]; then
     SERVER_ADDRESS=lavalink
     export SERVER_PASSWORD SERVER_PORT
 
+    set -- --env SERVER_PASSWORD --env SERVER_PORT
+    if [ -n "${YOUTUBE_OAUTH_REFRESH_TOKEN:-}" ]; then
+        export YOUTUBE_OAUTH_REFRESH_TOKEN
+        set -- "$@" --env YOUTUBE_OAUTH_ENABLED=true --env YOUTUBE_OAUTH_REFRESH_TOKEN
+    fi
+
     docker create --name "$lavalink_name" --init --network "$network_name" --network-alias "$SERVER_ADDRESS" \
-        --env SERVER_PASSWORD --env SERVER_PORT \
+        "$@" \
         --mount "type=bind,source=$lavalink_config,target=/opt/Lavalink/application.yml,readonly" \
         "$lavalink_image" >/dev/null
     lavalink_created=true
@@ -147,7 +154,7 @@ if [ -z "${SERVER_ADDRESS:-}" ]; then
 fi
 
 TOKEN=$discord_token
-unset discord_token
+unset discord_token YOUTUBE_OAUTH_REFRESH_TOKEN
 export TOKEN SERVER_ADDRESS SERVER_PORT SERVER_PASSWORD
 set -- --init --env TOKEN --env SERVER_ADDRESS --env SERVER_PORT --env SERVER_PASSWORD
 if [ -n "$bot_network" ]; then

@@ -1,6 +1,7 @@
 package dev.rukhlovar.services.music
 
 import dev.arbjerg.lavalink.protocol.v4.LoadResult
+import dev.arbjerg.lavalink.protocol.v4.Message.EmittedEvent.TrackEndEvent.AudioTrackEndReason
 import dev.arbjerg.lavalink.protocol.v4.Track
 import dev.kord.common.entity.Snowflake
 import dev.schlaubi.lavakord.audio.Link
@@ -12,27 +13,29 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
-data class QueueEntry(val id: UUID, val track: Track)
+data class QueueEntry(val id: UUID, val track: Track, val textChannelId: Snowflake)
 
 class GuildPlayer(private val link: Link) {
     private val mutex = Mutex()
     private val queue = ArrayDeque<QueueEntry>()
-    private var currentTrack: Track? = null
+    private var currentEntry: QueueEntry? = null
 
-    suspend fun onTrackEnd(event: TrackEndEvent) = mutex.withLock {
-        if (event.reason.mayStartNext && currentTrack?.encoded == event.track.encoded) {
-            currentTrack = null
-            startNextLocked()
-        }
+    suspend fun onTrackEnd(event: TrackEndEvent): QueueEntry? = mutex.withLock {
+        val active = currentEntry ?: return@withLock null
+        if (!event.reason.mayStartNext || active.track.encoded != event.track.encoded) return@withLock null
+
+        currentEntry = null
+        startNextLocked()
+        active.takeIf { event.reason == AudioTrackEndReason.LOAD_FAILED }
     }
 
     /** Returns null if the voice connection changed, or the entry's position (0 if it started). */
-    suspend fun enqueue(channelId: Snowflake, track: Track): Int? = mutex.withLock {
+    suspend fun enqueue(channelId: Snowflake, track: Track, textChannelId: Snowflake): Int? = mutex.withLock {
         if (!isConnectedTo(channelId)) return@withLock null
 
-        val entry = QueueEntry(UUID.randomUUID(), track)
+        val entry = QueueEntry(UUID.randomUUID(), track, textChannelId)
         queue.addLast(entry)
-        if (currentTrack == null) {
+        if (currentEntry == null) {
             try {
                 startNextLocked()
             } catch (error: Exception) {
@@ -44,18 +47,18 @@ class GuildPlayer(private val link: Link) {
     }
 
     suspend fun skip(): Track? = mutex.withLock {
-        val skipped = currentTrack ?: return@withLock null
+        val skipped = currentEntry ?: return@withLock null
         if (queue.isEmpty()) {
             link.player.stopTrack()
-            currentTrack = null
+            currentEntry = null
         } else {
             startNextLocked()
         }
-        skipped
+        skipped.track
     }
 
     suspend fun setPaused(paused: Boolean): Boolean = mutex.withLock {
-        if (currentTrack == null) return@withLock false
+        if (currentEntry == null) return@withLock false
         if (link.player.paused != paused) link.player.pause(paused)
         true
     }
@@ -92,14 +95,14 @@ class GuildPlayer(private val link: Link) {
 
     suspend fun disconnectAudio(): Boolean = mutex.withLock {
         if (link.state == Link.State.NOT_CONNECTED) {
-            currentTrack = null
+            currentEntry = null
             queue.clear()
             return@withLock false
         }
 
-        if (currentTrack != null) {
+        if (currentEntry != null) {
             link.player.stopTrack()
-            currentTrack = null
+            currentEntry = null
         }
         link.disconnectAudio()
         queue.clear()
@@ -112,9 +115,9 @@ class GuildPlayer(private val link: Link) {
     private suspend fun startNextLocked() {
         val next = queue.firstOrNull() ?: return
         link.player.playTrack(next.track) {
-            pause = currentTrack != null && link.player.paused
+            pause = currentEntry != null && link.player.paused
         }
-        currentTrack = next.track
+        currentEntry = next
         queue.removeFirst()
     }
 }

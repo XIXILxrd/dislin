@@ -52,7 +52,7 @@ suspend fun main() {
         )
     }
 
-    val playerManager = PlayerManager(lavakord)
+    val playerManager = PlayerManager(lavakord, kord)
     val musicService = MusicService(playerManager)
     val selectMenuListener = SelectMenuListener(musicService)
 
