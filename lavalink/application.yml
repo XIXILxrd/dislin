@@ -55,9 +55,9 @@ lavalink:
     soundcloudSearchEnabled: true
     gc-warnings: true
     timeouts:
-      connectTimeoutMs: 3000
-      connectionRequestTimeoutMs: 3000
-      socketTimeoutMs: 3000
+      connectTimeoutMs: 10000
+      connectionRequestTimeoutMs: 10000
+      socketTimeoutMs: 10000
 
 metrics:
   prometheus:
