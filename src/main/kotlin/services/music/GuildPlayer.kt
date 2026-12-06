@@ -2,33 +2,39 @@ package dev.rukhlovar.services.music
 
 import dev.arbjerg.lavalink.protocol.v4.LoadResult
 import dev.arbjerg.lavalink.protocol.v4.Message.EmittedEvent.TrackEndEvent.AudioTrackEndReason
+import dev.arbjerg.lavalink.protocol.v4.PlayerUpdate
+import dev.arbjerg.lavalink.protocol.v4.PlayerUpdateTrack
 import dev.arbjerg.lavalink.protocol.v4.Track
+import dev.arbjerg.lavalink.protocol.v4.toOmissible
 import dev.kord.common.entity.Snowflake
+import dev.schlaubi.lavakord.UnsafeRestApi
 import dev.schlaubi.lavakord.audio.Link
 import dev.schlaubi.lavakord.audio.TrackEndEvent
 import dev.schlaubi.lavakord.rest.loadItem
+import dev.schlaubi.lavakord.rest.updatePlayer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.util.UUID
 
 data class QueueEntry(val id: UUID, val track: Track, val textChannelId: Snowflake)
 
 class GuildPlayer(private val link: Link) {
-    private data class Playback(val entry: QueueEntry, val encodedTrack: String)
-
     private val mutex = Mutex()
     private val queue = ArrayDeque<QueueEntry>()
-    private var playback: Playback? = null
+    private var playback: QueueEntry? = null
+    private var paused = false
 
     suspend fun onTrackEnd(event: TrackEndEvent): QueueEntry? = mutex.withLock {
         val active = playback ?: return@withLock null
-        if (!event.reason.mayStartNext || active.encodedTrack != event.track.encoded) return@withLock null
+        if (!event.reason.mayStartNext || !matchesPlayback(active, event.track)) return@withLock null
 
         playback = null
         startNextLocked()
-        active.entry.takeIf { event.reason == AudioTrackEndReason.LOAD_FAILED }
+        active.takeIf { event.reason == AudioTrackEndReason.LOAD_FAILED }
     }
 
     /** Returns null if the voice connection changed, or the entry's position (0 if it started). */
@@ -56,12 +62,15 @@ class GuildPlayer(private val link: Link) {
         } else {
             startNextLocked()
         }
-        skipped.entry.track
+        skipped.track
     }
 
     suspend fun setPaused(paused: Boolean): Boolean = mutex.withLock {
         if (playback == null) return@withLock false
-        if (link.player.paused != paused) link.player.pause(paused)
+        if (this.paused != paused) {
+            link.player.pause(paused)
+            this.paused = paused
+        }
         true
     }
 
@@ -114,14 +123,33 @@ class GuildPlayer(private val link: Link) {
     private fun isConnectedTo(channelId: Snowflake): Boolean =
         link.state == Link.State.CONNECTED && link.lastChannelId == channelId.value
 
+    @OptIn(UnsafeRestApi::class)
     private suspend fun startNextLocked() {
         val next = queue.firstOrNull() ?: return
         val track = resolveForPlayback(next.track)
-        link.player.playTrack(track) {
-            pause = playback != null && link.player.paused
-        }
-        playback = Playback(next, track.encoded)
+        val startPaused = playback != null && paused
+        val userData = JsonObject(track.userData + (QUEUE_ENTRY_ID to JsonPrimitive(next.id.toString())))
+        link.node.updatePlayer(
+            link.guildId,
+            request = PlayerUpdate(
+                track = PlayerUpdateTrack(
+                    encoded = track.encoded.toOmissible(),
+                    userData = userData.toOmissible(),
+                ).toOmissible(),
+                paused = startPaused.toOmissible(),
+            ),
+        )
+        playback = next
+        paused = startPaused
         queue.removeFirst()
+    }
+
+    private fun matchesPlayback(active: QueueEntry, ended: Track): Boolean {
+        val entryId = ended.userData[QUEUE_ENTRY_ID]
+        if (entryId != null) return entryId == JsonPrimitive(active.id.toString())
+
+        // LavaKord can restore a track after reconnecting without its user data.
+        return ended.info.identifier == active.track.info.identifier && ended.info.sourceName == active.track.info.sourceName
     }
 
     private suspend fun resolveForPlayback(selected: Track): Track {
@@ -135,5 +163,9 @@ class GuildPlayer(private val link: Link) {
         return candidates.firstOrNull {
             it.info.identifier == selected.info.identifier && it.info.sourceName == selected.info.sourceName
         } ?: selected
+    }
+
+    private companion object {
+        const val QUEUE_ENTRY_ID = "dislinQueueEntryId"
     }
 }

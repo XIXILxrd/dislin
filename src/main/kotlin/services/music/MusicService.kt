@@ -23,8 +23,10 @@ class MusicService(private val playerManager: PlayerManager) {
     suspend fun getQueue(guildId: Snowflake): List<QueueEntry> =
         playerManager.get(guildId)?.queue().orEmpty()
 
-    suspend fun search(guildId: Snowflake, query: String): List<Track> =
-        playerManager.getOrCreate(guildId).search(query, MAX_RESULT_LENGTH)
+    suspend fun search(guildId: Snowflake, query: String): List<Track> {
+        check(playerManager.awaitNode()) { "Lavalink is unavailable" }
+        return playerManager.getOrCreate(guildId).search(query, MAX_RESULT_LENGTH)
+    }
 
     suspend fun connectAudio(guildId: Snowflake, channelId: Snowflake): ConnectionResult {
         if (!playerManager.awaitNode()) return ConnectionResult.LavalinkUnavailable

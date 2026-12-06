@@ -7,7 +7,7 @@ import dev.rukhlovar.models.ConnectionResult
 
 interface VoiceConnectionService {
 
-    suspend fun join(interaction: ChatInputCommandInteraction): ConnectionResult
+    suspend fun join(interaction: Interaction): ConnectionResult
 
     suspend fun leave(interaction: ChatInputCommandInteraction): ConnectionResult
 }

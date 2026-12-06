@@ -9,21 +9,16 @@ import dev.kord.rest.builder.component.option
 import dev.kord.rest.builder.message.actionRow
 import dev.kord.rest.builder.message.embed
 import dev.rukhlovar.commands.MusicPlayedCommand
-import dev.rukhlovar.models.ConnectionResult
 import dev.rukhlovar.models.MenuChoice
 import dev.rukhlovar.models.TrackSource
 import dev.rukhlovar.repositories.SessionStoreRepository
 import dev.rukhlovar.services.music.MusicService
 import dev.rukhlovar.services.music.QueueEntry
-import dev.rukhlovar.services.voice_connection.VoiceConnectionService
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 
 @OptIn(KordPreview::class, KordVoice::class)
-class MusicPlayerEventHandler(
-    private val musicService: MusicService,
-    private val voiceConnectionService: VoiceConnectionService,
-) : Event.MusicPlayer {
+class MusicPlayerEventHandler(private val musicService: MusicService) : Event.MusicPlayer {
     private val logger = LoggerFactory.getLogger(MusicPlayerEventHandler::class.java)
 
     override suspend fun play(interaction: ChatInputCommandInteraction) {
@@ -35,20 +30,14 @@ class MusicPlayerEventHandler(
             return
         }
 
-        val connection = voiceConnectionService.join(interaction)
-        if (connection !is ConnectionResult.Connected) {
-            deferred.respond { content = connection.message }
-            return
-        }
-
         val source = interaction.command.strings[MusicPlayedCommand.Play.SOURCE_PARAM] ?: TrackSource.YOUTUBE.prefix
         val choices = try {
-            musicService.search(guildId, "$source:$query").map { MenuChoice.Play(it, connection.channelId) }
+            musicService.search(guildId, "$source:$query").map { MenuChoice.Play(it) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             logger.warn("Lavalink track search failed (source {})", source, error)
-            deferred.respond { content = "Бот подключился к каналу, но поиск треков завершился ошибкой." }
+            deferred.respond { content = "Не удалось выполнить поиск треков." }
             return
         }
 
